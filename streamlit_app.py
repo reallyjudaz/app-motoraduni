@@ -20,6 +20,8 @@ if "fake_online" not in st.session_state:
 utenti_online = st.session_state["fake_online"]
 
 # --- GESTIONE DELLA NAVIGAZIONE (PAGINE) ---
+PASSWORD_ADMIN = st.secrets.get("admin_password", "")
+
 if "page" not in st.session_state:
     st.session_state["page"] = "home"
 
@@ -32,6 +34,12 @@ if "menu" in st.query_params:
     st.rerun()
 
 # Inizializzazione delle altre variabili di stato
+# Ripristina i filtri dall'URL (il tasto CI VADO ricarica la pagina)
+if "regione" in st.query_params:
+    st.session_state["sel_regione"] = st.query_params["regione"]
+if "mese" in st.query_params:
+    st.session_state["sel_mese"] = st.query_params["mese"]
+
 if "sel_regione" not in st.session_state:
     st.session_state["sel_regione"] = "Tutte"
 if "sel_mese" not in st.session_state:
@@ -627,6 +635,11 @@ else:
                 df['Mese_Filtro'] = df['Data_Start'].apply(lambda x: f"{mesi_ita[x.month]} {x.year}" if pd.notna(x) else "Da definire")
                 opzioni_mesi = ["Tutte"] + [m for m in list(df['Mese_Filtro'].unique()) if m != "Da definire"]
 
+                if st.session_state.get("sel_regione") not in opzioni_regioni:
+                    st.session_state["sel_regione"] = "Tutte"
+                if st.session_state.get("sel_mese") not in opzioni_mesi:
+                    st.session_state["sel_mese"] = "Tutte"
+
                 col_regione, col_data = st.columns(2)
                 with col_regione:
                     regione_scelta = st.selectbox("Regione", opzioni_regioni, key="sel_regione")
@@ -665,7 +678,7 @@ else:
                                 """)
 
                             pwd = st.text_input(f"Password per modificare {idx}", type="password", key=f"p_{idx}")
-                            if pwd == "Judaz2026":
+                            if PASSWORD_ADMIN and pwd == PASSWORD_ADMIN:
                                 st.markdown("<div style='color: #00ffcc; font-size: 0.9rem; font-weight: bold;'>⚙️ MODALITÀ MODIFICA ATTIVA</div>", unsafe_allow_html=True)
                                 
                                 new_title = st.text_input(f"Modifica Titolo", value=str(row.get('Nome Evento / Raduno', '')), key=f"title_{idx}")
@@ -718,7 +731,7 @@ else:
                                 if gia_votato:
                                     html_bottone = f'<div class="html-btn-civado html-btn-disabilitato">CI VADO 🔥 {conteggio}</div>'
                                 else:
-                                    html_bottone = f'<a href="?vota={idx}" target="_self" class="html-btn-civado">CI VADO 🔥 {conteggio}</a>'
+                                    html_bottone = f'<a href="?vota={idx}&regione={urllib.parse.quote(regione_scelta)}&mese={urllib.parse.quote(mese_scelto)}" target="_self" class="html-btn-civado">CI VADO 🔥 {conteggio}</a>'
                                 
                                 st.html(f"""
                                 <div class="riga-pulsante-anteprima">
@@ -733,6 +746,8 @@ else:
                                     if not gia_votato:
                                         scheda.update_cell(riga_foglio_google, 7, int(conteggio + 1))
                                         registra_voto(chiave_voto)
+                                        st.session_state["sel_regione"] = regione_scelta
+                                        st.session_state["sel_mese"] = mese_scelto
                                         st.query_params.clear()
                                         st.rerun()
                             else:
@@ -962,7 +977,7 @@ else:
             st.markdown("<h3 style='color: #ff9100; font-family: \"Special Elite\", cursive; text-align: center;'>Pannello Admin</h3>", unsafe_allow_html=True)
             pass_admin = st.text_input("Inserisci Password Amministratore", type="password", key="password_principale_admin")
             
-            if pass_admin == "Judaz2026":
+            if PASSWORD_ADMIN and pass_admin == PASSWORD_ADMIN:
                 st.markdown("<div style='color: #00ffcc; font-weight: bold; font-family: \"Special Elite\"; text-align: center;'>🔓 ACCESSO CONCESSO. SEI ONLINE.</div>", unsafe_allow_html=True)
                 with st.form("admin_direct_form", clear_on_submit=True):
                     adm_n = st.text_input("Nome Evento")
