@@ -983,6 +983,29 @@ else:
             
             if PASSWORD_ADMIN and pass_admin == PASSWORD_ADMIN:
                 st.markdown("<div style='color: #00ffcc; font-weight: bold; font-family: \"Special Elite\"; text-align: center;'>🔓 ACCESSO CONCESSO. SEI ONLINE.</div>", unsafe_allow_html=True)
+                st.markdown("---")
+                st.markdown("<h4 style='color: #ff9100; font-family: \"Special Elite\", cursive; text-align: center;'>🤖 Importa eventi automatici</h4>", unsafe_allow_html=True)
+                st.markdown("<p style='color: white; text-align: center; font-size: 0.9rem;'>Cerca motoraduni nuovi e li mette in \"da verificare\" per la tua approvazione. Ci vogliono circa 1-2 minuti: non chiudere la pagina.</p>", unsafe_allow_html=True)
+                if st.button("🔍 CERCA EVENTI NUOVI", key="btn_importa_automatici"):
+                    try:
+                        from automazione import raccogli_eventi_nuovi, chiave_evento
+                        chiavi = set()
+                        for _ws in (scheda, foglio_di_calcolo.worksheet("da verificare")):
+                            for _riga in _ws.get_all_values()[1:]:
+                                if len(_riga) >= 2 and _riga[0].strip():
+                                    chiavi.add(chiave_evento(_riga[0], _riga[1]))
+                        with st.spinner("Cerco eventi nuovi..."):
+                            righe_nuove, riepilogo = raccogli_eventi_nuovi(chiavi, max_eventi=30)
+                        if righe_nuove:
+                            foglio_di_calcolo.worksheet("da verificare").append_rows(righe_nuove)
+                            st.success(f"🔥 {len(righe_nuove)} eventi nuovi messi in \"da verificare\". Approvali dal foglio Google.")
+                            for _r in righe_nuove:
+                                st.markdown(f"- **{_r[1]}** — {_r[0]} ({_r[2]})")
+                        else:
+                            st.info("Nessun evento nuovo trovato: sono gia' tutti in app o in attesa.")
+                    except Exception as _e:
+                        st.error(f"Importazione non riuscita: {_e}")
+                st.markdown("---")
                 with st.form("admin_direct_form", clear_on_submit=True):
                     adm_n = st.text_input("Nome Evento")
                     adm_d = st.text_input("Data (es: 28/29/30/08/2026)")
