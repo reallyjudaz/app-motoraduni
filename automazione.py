@@ -459,6 +459,12 @@ def raccogli_eventi_nuovi(chiavi_esistenti, max_eventi=30, progresso=None):
         candidati.extend(scopri_link(raccoglitore, url_lista, pattern, base))
 
     righe, visti_url, visti_chiave = [], set(), set(chiavi_esistenti)
+    # Stesso giorno + stesso luogo preciso ma nome diverso: spesso la fonte
+    # spezza un unico evento in piu' schede (es. le band ospiti). Non
+    # scartiamo in automatico (potrebbero essere due eventi veri): segniamo
+    # la riga in "da verificare" cosi' Dante la riconosce subito.
+    visti_data_luogo = {}
+    possibili_doppioni = 0
     saltati = 0
     for _i, url in enumerate(candidati):
         if progresso:
@@ -480,12 +486,26 @@ def raccogli_eventi_nuovi(chiavi_esistenti, max_eventi=30, progresso=None):
             saltati += 1
             continue
         visti_chiave.add(chiave)
+        dettagli = evento['Dettagli / Note']
+        luogo = evento['Luogo']
+        if luogo and luogo != 'Vedi Dettaglio' and not luogo.startswith('Sede in'):
+            chiave_luogo = (str(evento['Data']).strip(), normalizza(luogo))
+            primo = visti_data_luogo.get(chiave_luogo)
+            if primo and normalizza(primo) != normalizza(evento['Nome Evento / Raduno']):
+                possibili_doppioni += 1
+                dettagli = (
+                    f"⚠️ Possibile doppione di «{primo}» (stesso giorno e luogo): "
+                    f"controlla prima di pubblicare. {dettagli}"
+                )
+            elif not primo:
+                visti_data_luogo[chiave_luogo] = evento['Nome Evento / Raduno']
         righe.append([
             evento['Nome Evento / Raduno'], evento['Data'], evento['Luogo'],
-            evento['Regione'], evento['Dettagli / Note'], evento['Locandina'], 0,
+            evento['Regione'], dettagli, evento['Locandina'], 0,
         ])
     riepilogo = {
         'candidati': len(candidati), 'nuovi': len(righe), 'saltati': saltati,
+        'possibili_doppioni': possibili_doppioni,
         'bloccati': dict(raccoglitore.bloccati),
     }
     return righe, riepilogo
