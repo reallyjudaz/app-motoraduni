@@ -442,7 +442,7 @@ def chiave_evento(nome, data):
     return (normalizza(nome), str(data).strip())
 
 
-def raccogli_eventi_nuovi(chiavi_esistenti, max_eventi=30):
+def raccogli_eventi_nuovi(chiavi_esistenti, max_eventi=30, progresso=None):
     """Cerca eventi futuri e ritorna (righe_per_sheet, riepilogo).
     chiavi_esistenti: set di (nome_normalizzato, data) gia' nel foglio.
     Le righe hanno le 7 colonne del Google Sheet, senza fonte."""
@@ -460,7 +460,9 @@ def raccogli_eventi_nuovi(chiavi_esistenti, max_eventi=30):
 
     righe, visti_url, visti_chiave = [], set(), set(chiavi_esistenti)
     saltati = 0
-    for url in candidati:
+    for _i, url in enumerate(candidati):
+        if progresso:
+            progresso(_i, len(candidati), len(righe))
         if len(righe) >= max_eventi:
             break
         if url.rstrip('/') in visti_url:

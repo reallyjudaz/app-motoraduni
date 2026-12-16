@@ -994,8 +994,11 @@ else:
                             for _riga in _ws.get_all_values()[1:]:
                                 if len(_riga) >= 2 and _riga[0].strip():
                                     chiavi.add(chiave_evento(_riga[0], _riga[1]))
-                        with st.spinner("Cerco eventi nuovi..."):
-                            righe_nuove, riepilogo = raccogli_eventi_nuovi(chiavi, max_eventi=30)
+                        _barra = st.progress(0, text="Cerco eventi nuovi...")
+                        def _aggiorna_barra(fatti, totale, nuovi):
+                            _barra.progress(min(fatti / max(totale, 1), 1.0), text=f"Cerco eventi nuovi... {fatti}/{totale} controllati, {nuovi} nuovi trovati")
+                        righe_nuove, riepilogo = raccogli_eventi_nuovi(chiavi, max_eventi=30, progresso=_aggiorna_barra)
+                        _barra.progress(1.0, text="Fatto!")
                         if righe_nuove:
                             foglio_di_calcolo.worksheet("da verificare").append_rows(righe_nuove)
                             st.success(f"🔥 {len(righe_nuove)} eventi nuovi messi in \"da verificare\". Approvali dal foglio Google.")
