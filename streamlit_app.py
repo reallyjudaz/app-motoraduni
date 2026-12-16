@@ -633,7 +633,13 @@ else:
                             7: 'Luglio', 8: 'Agosto', 9: 'Settembre', 10: 'Ottobre', 11: 'Novembre', 12: 'Dicembre'}
                 
                 df['Mese_Filtro'] = df['Data_Start'].apply(lambda x: f"{mesi_ita[x.month]} {x.year}" if pd.notna(x) else "Da definire")
-                opzioni_mesi = ["Tutte"] + [m for m in list(df['Mese_Filtro'].unique()) if m != "Da definire"]
+                # Tutti i prossimi 12 mesi, anche se un mese non ha ancora eventi
+                mesi_prossimi = []
+                _oggi = pd.Timestamp.now().normalize().replace(day=1)
+                for _i in range(12):
+                    _m = _oggi + pd.DateOffset(months=_i)
+                    mesi_prossimi.append(f"{mesi_ita[_m.month]} {_m.year}")
+                opzioni_mesi = ["Tutte"] + mesi_prossimi
 
                 if st.session_state.get("sel_regione") not in opzioni_regioni:
                     st.session_state["sel_regione"] = "Tutte"
