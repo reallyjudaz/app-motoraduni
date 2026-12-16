@@ -746,8 +746,6 @@ else:
                                     if not gia_votato:
                                         scheda.update_cell(riga_foglio_google, 7, int(conteggio + 1))
                                         registra_voto(chiave_voto)
-                                        st.session_state["sel_regione"] = regione_scelta
-                                        st.session_state["sel_mese"] = mese_scelto
                                         st.query_params.clear()
                                         st.rerun()
                             else:
