@@ -160,9 +160,11 @@
 
         <div class="section">
             <div class="section-title">📱 Come averla come App sul telefono</div>
-            <p>Una volta entrato nella mappa, puoi salvarla direttamente sulla schermata del tuo smartphone per aprirla con un click, senza passare dagli store:</p>
+            <p>Installala da <b>questa pagina</b> (non dalla mappa) e sul telefono avrai l'icona Iron &amp; Rubber, come una vera app, senza passare dagli store:</p>
             <br>
-            <p><b>🤖 Da Android (Chrome):</b> Clicca sui tre puntini in alto a destra e seleziona <i>"Aggiungi a schermata Home"</i>.</p>
+            <p style="text-align: center;"><button id="btn-installa" style="background:#ff9100;color:#161719;border:none;border-radius:10px;padding:14px 22px;font-family:'Special Elite',cursive;font-size:1.1rem;cursor:pointer;">📲 INSTALLA L'APP</button></p>
+            <br>
+            <p><b>🤖 Da Android (Chrome):</b> premi il tasto qui sopra, oppure i tre puntini in alto a destra e seleziona <i>"Installa app"</i> / <i>"Aggiungi a schermata Home"</i>.</p>
             <br>
             <p><b>🍏 Da iPhone (Safari):</b> Clicca sul tasto di condivisione (il quadrato con la freccia verso l'alto) e seleziona <i>"Aggiungi alla schermata Home"</i>.</p>
         </div>
@@ -173,5 +175,18 @@
 
     </div>
 
+    <script>
+    let promptInstallazione = null;
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); promptInstallazione = e; });
+    document.getElementById('btn-installa').addEventListener('click', async () => {
+        if (promptInstallazione) {
+            promptInstallazione.prompt();
+            await promptInstallazione.userChoice;
+            promptInstallazione = null;
+        } else {
+            alert('Dal menu del browser (tre puntini in alto a destra) scegli "Installa app" oppure "Aggiungi a schermata Home". Su iPhone: tasto Condividi, poi "Aggiungi alla schermata Home".');
+        }
+    });
+    </script>
 </body>
 </html>
