@@ -1,7 +1,7 @@
 {
   "name": "Iron and Rubber",
   "short_name": "Iron&Rubber",
-  "start_url": "/",
+  "start_url": "/entra.html",
   "display": "standalone",
   "background_color": "#161719",
   "theme_color": "#161719",
@@ -17,5 +17,6 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
-  ]
+  ],
+  "scope": "/"
 }
