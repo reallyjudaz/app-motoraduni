@@ -1,0 +1,38 @@
+# Iron and Rubber — import eventi automatico del venerdi' sera.
+# Scrive SOLO in "da verificare": niente viene pubblicato senza il si' di Dante.
+# Piano gratuito GitHub Actions. PC di Dante spento.
+name: Import eventi venerdi
+
+on:
+  schedule:
+    # Venerdi' 19:00 UTC = 20:00 ora italiana (21:00 con ora legale).
+    # GitHub puo' ritardare di qualche minuto: normale.
+    - cron: "0 19 * * 5"
+  workflow_dispatch: {} # prova manuale dal pulsante "Run workflow"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: import-eventi
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installa dipendenze
+        run: pip install gspread google-auth
+
+      - name: Importa eventi nuovi in "da verificare"
+        env:
+          # Repository secret inserito da Dante, mai in chat e mai nel repo.
+          GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
+        run: python import_venerdi.py
