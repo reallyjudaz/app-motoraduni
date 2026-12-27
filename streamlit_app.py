@@ -1001,13 +1001,18 @@ else:
                         _barra.progress(1.0, text="Fatto!")
                         if righe_nuove:
                             foglio_di_calcolo.worksheet("da verificare").append_rows(righe_nuove)
-                            st.success(f"🔥 {len(righe_nuove)} eventi nuovi messi in \"da verificare\". Approvali dal foglio Google.")
+                            st.success(f"🔥 {len(righe_nuove)} eventi nuovi messi in \"da verificare\". Approvali qui sotto con ✅.")
                             for _r in righe_nuove:
                                 st.markdown(f"- **{_r[1]}** — {_r[0]} ({_r[2]})")
                         else:
                             st.info("Nessun evento nuovo trovato: sono gia' tutti in app o in attesa.")
                     except Exception as _e:
                         st.error(f"Importazione non riuscita: {_e}")
+                try:
+                    from admin_verifica import mostra_eventi_da_verificare
+                    mostra_eventi_da_verificare(foglio_di_calcolo)
+                except Exception as _e:
+                    st.error(f"Schede da verificare non caricate: {_e}")
                 st.markdown("---")
                 with st.form("admin_direct_form", clear_on_submit=True):
                     adm_n = st.text_input("Nome Evento")
