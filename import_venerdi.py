@@ -2,9 +2,9 @@
 """Import eventi del venerdi' per Iron and Rubber (GitHub Actions).
 
 Stessa logica del tasto ADMIN "CERCA EVENTI NUOVI" in streamlit_app.py:
-raccoglie eventi nuovi con automazione.raccogli_eventi_nuovi e li scrive
-SOLO nel foglio "da verificare". Niente viene pubblicato: approva Dante
-dal telefono con le schede ADMIN (admin_verifica.py).
+automatico intelligente. Gli eventi completi, futuri e non doppioni
+vanno online da soli; possibili doppioni e incompleti restano nel
+foglio "da verificare" per le schede ADMIN (admin_verifica.py).
 
 Credenziale Google (service account, la stessa di Streamlit Secrets
 [gcp_service_account]) letta dalla variabile d'ambiente
@@ -17,7 +17,7 @@ import sys
 import gspread
 from google.oauth2 import service_account
 
-from automazione import chiave_evento, raccogli_eventi_nuovi
+from automazione import raccogli_eventi_nuovi
 
 NOME_DEL_FOGLIO = "app motoraduni"  # stesso nome usato in streamlit_app.py
 INTESTAZIONE = [
@@ -52,37 +52,56 @@ def _scheda_da_verificare(foglio):
         return scheda
 
 
-def esegui_import(foglio, raccogli=raccogli_eventi_nuovi):
-    """Scrive gli eventi nuovi SOLO in "da verificare".
+def _righe_dati(scheda):
+    return [
+        riga for riga in scheda.get_all_values()[1:]
+        if any(str(cella).strip() for cella in riga)
+    ]
 
-    Il foglio pubblicato viene solo letto, per l'anti-doppione.
-    Ritorna (righe_nuove, riepilogo).
+
+def esegui_import(foglio, raccogli=raccogli_eventi_nuovi):
+    """Pubblica i buoni e mette i dubbi in "da verificare".
+
+    Ritorna (righe_pubblicate, righe_in_attesa, riepilogo).
+    L'append online avviene prima di quello in attesa: se il secondo
+    fallisce, al giro dopo l'anti-doppione evita copie online.
     """
     scheda_pubblicati = foglio.get_worksheet(0)
     scheda_da_verificare = _scheda_da_verificare(foglio)
+    contesto = {
+        "pubblicati": _righe_dati(scheda_pubblicati),
+        "da_verificare": _righe_dati(scheda_da_verificare),
+    }
 
-    chiavi = set()
-    for ws in (scheda_pubblicati, scheda_da_verificare):
-        for riga in ws.get_all_values()[1:]:
-            if len(riga) >= 2 and riga[0].strip():
-                chiavi.add(chiave_evento(riga[0], riga[1]))
-
-    righe_nuove, riepilogo = raccogli(chiavi, max_eventi=30)
-    if righe_nuove:
-        scheda_da_verificare.append_rows(righe_nuove)
-    return righe_nuove, riepilogo
+    da_pubblicare, da_verificare, riepilogo = raccogli(
+        contesto, max_eventi=30
+    )
+    if da_pubblicare:
+        scheda_pubblicati.append_rows(da_pubblicare)
+    if da_verificare:
+        scheda_da_verificare.append_rows(da_verificare)
+    return da_pubblicare, da_verificare, riepilogo
 
 
 def main():
     gc = gspread.authorize(credenziali_da_ambiente())
     foglio = gc.open(NOME_DEL_FOGLIO)
-    righe_nuove, riepilogo = esegui_import(foglio)
+    pubblicate, in_attesa, riepilogo = esegui_import(foglio)
     print(f"Riepilogo import: {riepilogo}")
-    if righe_nuove:
-        print(f"{len(righe_nuove)} eventi nuovi messi in 'da verificare'.")
-        for r in righe_nuove:
-            print(f"- {r[1]} — {r[0]} ({r[2]})")
-    else:
+    print(
+        f"Pubblicati online: {len(pubblicate)}; "
+        f"messi in 'da verificare': {len(in_attesa)}; "
+        f"saltati doppioni esatti: {riepilogo.get('saltati_doppioni', 0)}; "
+        f"possibili doppioni in attesa: "
+        f"{riepilogo.get('possibili_doppioni', 0)}; "
+        f"bloccati/incompleti in attesa: "
+        f"{riepilogo.get('bloccati_incompleti', 0)}."
+    )
+    for r in pubblicate:
+        print(f"ONLINE - {r[1]} — {r[0]} ({r[2]})")
+    for r in in_attesa:
+        print(f"DA VERIFICARE - {r[1]} — {r[0]} ({r[2]})")
+    if not pubblicate and not in_attesa:
         print("Nessun evento nuovo: sono gia' tutti in app o in attesa.")
 
 

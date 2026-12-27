@@ -985,25 +985,30 @@ else:
                 st.markdown("<div style='color: #00ffcc; font-weight: bold; font-family: \"Special Elite\"; text-align: center;'>🔓 ACCESSO CONCESSO. SEI ONLINE.</div>", unsafe_allow_html=True)
                 st.markdown("---")
                 st.markdown("<h4 style='color: #ff9100; font-family: \"Special Elite\", cursive; text-align: center;'>🤖 Importa eventi automatici</h4>", unsafe_allow_html=True)
-                st.markdown("<p style='color: white; text-align: center; font-size: 0.9rem;'>Cerca motoraduni nuovi e li mette in \"da verificare\" per la tua approvazione. Ci vogliono circa 1-2 minuti: non chiudere la pagina.</p>", unsafe_allow_html=True)
+                st.markdown("<p style='color: white; text-align: center; font-size: 0.9rem;'>Cerca motoraduni nuovi: i buoni vanno online da soli, possibili doppioni e incompleti restano in \"da verificare\". Ci vogliono circa 1-2 minuti: non chiudere la pagina.</p>", unsafe_allow_html=True)
                 if st.button("🔍 CERCA EVENTI NUOVI", key="btn_importa_automatici"):
                     try:
-                        from automazione import raccogli_eventi_nuovi, chiave_evento
-                        chiavi = set()
-                        for _ws in (scheda, foglio_di_calcolo.worksheet("da verificare")):
-                            for _riga in _ws.get_all_values()[1:]:
-                                if len(_riga) >= 2 and _riga[0].strip():
-                                    chiavi.add(chiave_evento(_riga[0], _riga[1]))
+                        from automazione import raccogli_eventi_nuovi
+                        _scheda_attesa = foglio_di_calcolo.worksheet("da verificare")
+                        _contesto = {
+                            "pubblicati": [_r for _r in scheda.get_all_values()[1:] if any(str(_c).strip() for _c in _r)],
+                            "da_verificare": [_r for _r in _scheda_attesa.get_all_values()[1:] if any(str(_c).strip() for _c in _r)],
+                        }
                         _barra = st.progress(0, text="Cerco eventi nuovi...")
                         def _aggiorna_barra(fatti, totale, nuovi):
                             _barra.progress(min(fatti / max(totale, 1), 1.0), text=f"Cerco eventi nuovi... {fatti}/{totale} controllati, {nuovi} nuovi trovati")
-                        righe_nuove, riepilogo = raccogli_eventi_nuovi(chiavi, max_eventi=30, progresso=_aggiorna_barra)
+                        _da_pubblicare, _da_verificare, riepilogo = raccogli_eventi_nuovi(_contesto, max_eventi=30, progresso=_aggiorna_barra)
                         _barra.progress(1.0, text="Fatto!")
-                        if righe_nuove:
-                            foglio_di_calcolo.worksheet("da verificare").append_rows(righe_nuove)
-                            st.success(f"🔥 {len(righe_nuove)} eventi nuovi messi in \"da verificare\". Approvali qui sotto con ✅.")
-                            for _r in righe_nuove:
-                                st.markdown(f"- **{_r[1]}** — {_r[0]} ({_r[2]})")
+                        if _da_pubblicare:
+                            scheda.append_rows(_da_pubblicare)
+                        if _da_verificare:
+                            _scheda_attesa.append_rows(_da_verificare)
+                        if _da_pubblicare or _da_verificare:
+                            st.success(f"🔥 {len(_da_pubblicare)} eventi pubblicati online, {len(_da_verificare)} messi in \"da verificare\" ({riepilogo.get('possibili_doppioni', 0)} possibili doppioni, {riepilogo.get('bloccati_incompleti', 0)} bloccati/incompleti). Saltati {riepilogo.get('saltati_doppioni', 0)} doppioni esatti.")
+                            for _r in _da_pubblicare:
+                                st.markdown(f"- ONLINE **{_r[1]}** — {_r[0]} ({_r[2]})")
+                            for _r in _da_verificare:
+                                st.markdown(f"- DA VERIFICARE **{_r[1]}** — {_r[0]} ({_r[2]})")
                         else:
                             st.info("Nessun evento nuovo trovato: sono gia' tutti in app o in attesa.")
                     except Exception as _e:

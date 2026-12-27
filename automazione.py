@@ -26,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -438,15 +438,213 @@ def estrai_evento(raccoglitore, url, oggi):
 
 
 
+def parse_date_evento(testo):
+    """Ritorna (data_inizio, data_fine) o (None, None).
+
+    Accetta i formati gia' presenti nel foglio: DD/MM/YYYY, ISO,
+    multi-giorno tipo 28/29/30/08/2026 e intervalli testuali italiani.
+    Una data senza anno non basta per pubblicare in automatico.
+    """
+    testo = str(testo or '').strip()
+    if not testo:
+        return None, None
+    date_trovate = []
+
+    def aggiungi(giorno, mese, anno):
+        try:
+            date_trovate.append(date(int(anno), int(mese), int(giorno)))
+        except (TypeError, ValueError):
+            pass
+
+    # Multi-giorno con mese/anno condivisi: 28/29/30/08/2026.
+    for m in re.finditer(r'\b((?:\d{1,2}[/.-])+)(\d{1,2})[/.-](20\d\d)\b', testo):
+        giorni = [int(g) for g in re.findall(r'\d{1,2}', m.group(1))]
+        # Se il primo gruppo e' un normale DD/MM, non e' un multi-giorno.
+        if len(giorni) >= 2:
+            for giorno in giorni:
+                aggiungi(giorno, m.group(2), m.group(3))
+
+    # Date ISO e DD/MM/YYYY complete.
+    for m in re.finditer(r'\b(20\d\d)-(\d{1,2})-(\d{1,2})\b', testo):
+        aggiungi(m.group(3), m.group(2), m.group(1))
+    for m in re.finditer(r'\b(\d{1,2})[/.-](\d{1,2})[/.-](20\d\d)\b', testo):
+        aggiungi(m.group(1), m.group(2), m.group(3))
+
+    mesi = '|'.join(sorted(MESI, key=len, reverse=True))
+    # Intervalli nello stesso mese: 19 e 20 dicembre 2026, dal 19 al 20...
+    for m in re.finditer(
+        rf'\b(\d{{1,2}})\s*(?:e|-|–|al)\s*(\d{{1,2}})\s+({mesi})\.?\s+(20\d\d)\b',
+        testo,
+        flags=re.I,
+    ):
+        aggiungi(m.group(1), MESI[m.group(3).lower()], m.group(4))
+        aggiungi(m.group(2), MESI[m.group(3).lower()], m.group(4))
+    # Date testuali singole e intervalli tra mesi diversi.
+    for m in re.finditer(rf'\b(\d{{1,2}})\s+({mesi})\.?\s+(20\d\d)\b', testo, flags=re.I):
+        aggiungi(m.group(1), MESI[m.group(2).lower()], m.group(3))
+    for m in re.finditer(
+        rf'\b(\d{{1,2}})\s+({mesi})\.?\s*(?:-|–|al)\s*(\d{{1,2}})\s+({mesi})\.?\s+(20\d\d)\b',
+        testo,
+        flags=re.I,
+    ):
+        aggiungi(m.group(1), MESI[m.group(2).lower()], m.group(5))
+        aggiungi(m.group(3), MESI[m.group(4).lower()], m.group(5))
+
+    if not date_trovate:
+        return None, None
+    return min(date_trovate), max(date_trovate)
+
+
 def chiave_evento(nome, data):
-    return (normalizza(nome), str(data).strip())
+    inizio, _fine = parse_date_evento(data)
+    data_chiave = inizio.isoformat() if inizio else normalizza(str(data or ''))
+    return (normalizza(nome), data_chiave)
 
 
-def raccogli_eventi_nuovi(chiavi_esistenti, max_eventi=30, progresso=None):
-    """Cerca eventi futuri e ritorna (righe_per_sheet, riepilogo).
-    chiavi_esistenti: set di (nome_normalizzato, data) gia' nel foglio.
-    Le righe hanno le 7 colonne del Google Sheet, senza fonte."""
-    oggi = date.today()
+def normalizza_luogo(luogo):
+    """Normalizza il luogo per il confronto stesso giorno+luogo."""
+    luogo = re.sub(r'\([^)]*\)', ' ', str(luogo or ''))
+    luogo = normalizza(luogo)
+    luogo = re.sub(r'^(?:comune di|localita|loc)\s+', '', luogo)
+    return luogo.strip()
+
+
+def _luogo_preciso(luogo):
+    testo = str(luogo or '').strip()
+    basso = normalizza(testo)
+    if not basso or basso in ('vedi dettaglio', 'da definire', 'italia'):
+        return False
+    if basso.startswith('sede in'):
+        return False
+    return len(normalizza_luogo(testo)) >= 2
+
+
+def motivi_incompletezza(riga, oggi=None):
+    """Motivi per cui una riga non puo' andare online da sola."""
+    oggi = oggi or date.today()
+    riga = ['' if cella is None else str(cella) for cella in list(riga or [])]
+    riga = (riga + [''] * 7)[:7]
+    nome, data_testo, luogo, regione = [cella.strip() for cella in riga[:4]]
+    motivi = []
+    if not normalizza(nome):
+        motivi.append('nome mancante')
+    inizio, fine = parse_date_evento(data_testo)
+    if not inizio:
+        motivi.append('data mancante o non valida')
+    elif fine < oggi:
+        motivi.append('data passata')
+    if not _luogo_preciso(luogo):
+        motivi.append('luogo mancante o generico')
+    if not regione or normalizza(regione) == 'da definire':
+        motivi.append('regione mancante')
+    return motivi
+
+
+def _chiavi_data_luogo(riga):
+    riga = ['' if cella is None else str(cella) for cella in list(riga or [])]
+    riga = (riga + [''] * 7)[:7]
+    inizio, fine = parse_date_evento(riga[1])
+    luogo = normalizza_luogo(riga[2])
+    if not inizio or not _luogo_preciso(riga[2]):
+        return set()
+    # Intervalli lunghissimi sono quasi certamente dati sporchi: limita
+    # il confronto ai primi 62 giorni per non creare insiemi enormi.
+    fine = min(fine, inizio + timedelta(days=61))
+    chiavi = set()
+    giorno = inizio
+    while giorno <= fine:
+        chiavi.add((giorno.isoformat(), luogo))
+        giorno += timedelta(days=1)
+    return chiavi
+
+
+def _indici_contesto(righe):
+    esatte, data_luogo = set(), set()
+    for riga in righe or []:
+        riga = ['' if cella is None else str(cella) for cella in list(riga or [])]
+        riga = (riga + [''] * 7)[:7]
+        if normalizza(riga[0]) and str(riga[1]).strip():
+            esatte.add(chiave_evento(riga[0], riga[1]))
+        data_luogo.update(_chiavi_data_luogo(riga))
+    return esatte, data_luogo
+
+
+def classifica_evento(
+    riga,
+    righe_pubblicate=(),
+    righe_in_attesa=(),
+    *,
+    chiavi_esatte_pubblicate=None,
+    chiavi_esatte_in_attesa=None,
+    chiavi_data_luogo_pubblicate=None,
+    chiavi_data_luogo_in_attesa=None,
+    oggi=None,
+):
+    """Classifica una riga per l'automatico intelligente.
+
+    Esiti: buono, doppione_esatto, possibile_doppione, incompleto.
+    I possibili doppioni e gli incompleti restano in "da verificare".
+    """
+    riga = ['' if cella is None else str(cella) for cella in list(riga or [])]
+    riga = (riga + [''] * 7)[:7]
+    if chiavi_esatte_pubblicate is None or chiavi_data_luogo_pubblicate is None:
+        esatte_pub, luogo_pub = _indici_contesto(righe_pubblicate)
+        if chiavi_esatte_pubblicate is None:
+            chiavi_esatte_pubblicate = esatte_pub
+        if chiavi_data_luogo_pubblicate is None:
+            chiavi_data_luogo_pubblicate = luogo_pub
+    if chiavi_esatte_in_attesa is None or chiavi_data_luogo_in_attesa is None:
+        esatte_att, luogo_att = _indici_contesto(righe_in_attesa)
+        if chiavi_esatte_in_attesa is None:
+            chiavi_esatte_in_attesa = esatte_att
+        if chiavi_data_luogo_in_attesa is None:
+            chiavi_data_luogo_in_attesa = luogo_att
+
+    motivi = motivi_incompletezza(riga, oggi=oggi)
+    chiave = chiave_evento(riga[0], riga[1]) if normalizza(riga[0]) else None
+    if chiave and chiave in chiavi_esatte_pubblicate:
+        return {
+            'esito': 'doppione_esatto',
+            'motivi': ['gia online'],
+            'incompleto': bool(motivi),
+        }
+    if chiave and chiave in chiavi_esatte_in_attesa:
+        return {
+            'esito': 'doppione_esatto',
+            'motivi': ['gia in attesa o nello stesso giro'],
+            'incompleto': bool(motivi),
+        }
+    if motivi:
+        return {'esito': 'incompleto', 'motivi': motivi, 'incompleto': True}
+
+    chiavi_luogo = _chiavi_data_luogo(riga)
+    if chiavi_luogo & (chiavi_data_luogo_pubblicate | chiavi_data_luogo_in_attesa):
+        return {
+            'esito': 'possibile_doppione',
+            'motivi': ['stesso giorno e luogo di un altro evento'],
+            'incompleto': False,
+        }
+    return {'esito': 'buono', 'motivi': [], 'incompleto': False}
+
+
+def raccogli_eventi_nuovi(contesto=None, max_eventi=30, progresso=None, oggi=None):
+    """Cerca eventi e li divide tra online automatici e da verificare.
+
+    contesto puo' essere:
+    - dict con righe "pubblicati" e "da_verificare";
+    - set legacy di chiavi esistenti (trattate come gia' presenti).
+    Ritorna (righe_da_pubblicare, righe_da_verificare, riepilogo).
+    """
+    oggi = oggi or date.today()
+    if isinstance(contesto, dict):
+        righe_pubblicate = contesto.get('pubblicati', [])
+        righe_in_attesa = contesto.get('da_verificare', [])
+        esatte_pub, luogo_pub = _indici_contesto(righe_pubblicate)
+        esatte_att, luogo_att = _indici_contesto(righe_in_attesa)
+    else:
+        esatte_pub, luogo_pub = set(contesto or []), set()
+        esatte_att, luogo_att = set(), set()
+
     raccoglitore = Raccoglitore(delay=1.0)
     sorgenti = [
         ('https://motoraduni.it/', r'motoraduni\.it/motoraduno/[^/]+/?$', 'https://motoraduni.it/'),
@@ -458,54 +656,75 @@ def raccogli_eventi_nuovi(chiavi_esistenti, max_eventi=30, progresso=None):
     for url_lista, pattern, base in sorgenti:
         candidati.extend(scopri_link(raccoglitore, url_lista, pattern, base))
 
-    righe, visti_url, visti_chiave = [], set(), set(chiavi_esistenti)
-    # Stesso giorno + stesso luogo preciso ma nome diverso: spesso la fonte
-    # spezza un unico evento in piu' schede (es. le band ospiti). Non
-    # scartiamo in automatico (potrebbero essere due eventi veri): segniamo
-    # la riga in "da verificare" cosi' Dante la riconosce subito.
-    visti_data_luogo = {}
+    da_pubblicare, da_verificare = [], []
+    visti_url = set()
+    saltati_doppioni = 0
     possibili_doppioni = 0
-    saltati = 0
-    for _i, url in enumerate(candidati):
+    bloccati_incompleti = 0
+    senza_dati = 0
+
+    for indice, url in enumerate(candidati):
+        accettati = len(da_pubblicare) + len(da_verificare)
         if progresso:
-            progresso(_i, len(candidati), len(righe))
-        if len(righe) >= max_eventi:
+            progresso(indice, len(candidati), accettati)
+        if accettati >= max_eventi:
             break
         if url.rstrip('/') in visti_url:
             continue
         visti_url.add(url.rstrip('/'))
         evento, _esito = estrai_evento(raccoglitore, url, oggi)
         if evento is None:
-            saltati += 1
+            senza_dati += 1
             continue
-        if not evento['_data_obj'] or evento['_data_obj'] < oggi:
-            saltati += 1
-            continue
-        chiave = chiave_evento(evento['Nome Evento / Raduno'], evento['Data'])
-        if chiave in visti_chiave:
-            saltati += 1
-            continue
-        visti_chiave.add(chiave)
-        dettagli = evento['Dettagli / Note']
-        luogo = evento['Luogo']
-        if luogo and luogo != 'Vedi Dettaglio' and not luogo.startswith('Sede in'):
-            chiave_luogo = (str(evento['Data']).strip(), normalizza(luogo))
-            primo = visti_data_luogo.get(chiave_luogo)
-            if primo and normalizza(primo) != normalizza(evento['Nome Evento / Raduno']):
-                possibili_doppioni += 1
-                dettagli = (
-                    f"⚠️ Possibile doppione di «{primo}» (stesso giorno e luogo): "
-                    f"controlla prima di pubblicare. {dettagli}"
-                )
-            elif not primo:
-                visti_data_luogo[chiave_luogo] = evento['Nome Evento / Raduno']
-        righe.append([
+
+        riga = [
             evento['Nome Evento / Raduno'], evento['Data'], evento['Luogo'],
-            evento['Regione'], dettagli, evento['Locandina'], 0,
-        ])
+            evento['Regione'], evento['Dettagli / Note'],
+            evento['Locandina'], 0,
+        ]
+        classificazione = classifica_evento(
+            riga,
+            chiavi_esatte_pubblicate=esatte_pub,
+            chiavi_esatte_in_attesa=esatte_att,
+            chiavi_data_luogo_pubblicate=luogo_pub,
+            chiavi_data_luogo_in_attesa=luogo_att,
+            oggi=oggi,
+        )
+        esito = classificazione['esito']
+        if esito == 'doppione_esatto':
+            saltati_doppioni += 1
+            continue
+
+        if esito == 'possibile_doppione':
+            possibili_doppioni += 1
+            if not str(riga[4]).startswith('⚠️'):
+                riga[4] = (
+                    '⚠️ Possibile doppione (stesso giorno e luogo di un '
+                    f"altro evento): controlla prima di pubblicare. {riga[4]}"
+                )
+        elif esito == 'incompleto':
+            bloccati_incompleti += 1
+
+        chiave = chiave_evento(riga[0], riga[1])
+        chiavi_luogo = _chiavi_data_luogo(riga)
+        if esito == 'buono':
+            da_pubblicare.append(riga)
+            esatte_pub.add(chiave)
+            luogo_pub.update(chiavi_luogo)
+        else:
+            da_verificare.append(riga)
+            esatte_att.add(chiave)
+            luogo_att.update(chiavi_luogo)
+
     riepilogo = {
-        'candidati': len(candidati), 'nuovi': len(righe), 'saltati': saltati,
+        'candidati': len(candidati),
+        'pubblicati': len(da_pubblicare),
+        'in_attesa': len(da_verificare),
+        'nuovi': len(da_pubblicare) + len(da_verificare),
+        'saltati_doppioni': saltati_doppioni,
         'possibili_doppioni': possibili_doppioni,
-        'bloccati': dict(raccoglitore.bloccati),
+        'bloccati_incompleti': bloccati_incompleti,
+        'senza_dati': senza_dati,
+        'sorgenti_bloccate': dict(raccoglitore.bloccati),
     }
-    return righe, riepilogo
+    return da_pubblicare, da_verificare, riepilogo
