@@ -34,7 +34,7 @@ if "menu" in st.query_params:
     st.rerun()
 
 # Inizializzazione delle altre variabili di stato
-# Ripristina i filtri dall'URL (il tasto CI VADO ricarica la pagina)
+# Ripristina i filtri dall'URL (link condivisi con filtri)
 if "regione" in st.query_params:
     st.session_state["sel_regione"] = st.query_params["regione"]
 if "mese" in st.query_params:
@@ -467,6 +467,25 @@ div[data-testid="stSelectbox"] div[data-baseweb="select"] div {{
     color: #bbbbbb !important;
     cursor: not-allowed !important;
 }}
+div[data-testid="stButton"] button:disabled {{
+    background-color: #555555 !important;
+    color: #bbbbbb !important;
+    cursor: not-allowed !important;
+}}
+div[class*="st-key-riga_civado_"] div[data-testid="stHorizontalBlock"] {{
+    margin-bottom: 0px !important;
+}}
+div[class*="st-key-riga_civado_"] div[data-testid="stHorizontalBlock"] > div:first-child {{
+    flex: 1 1 auto !important;
+}}
+div[class*="st-key-riga_civado_"] div[data-testid="stHorizontalBlock"] > div:last-child {{
+    flex: 0 0 55px !important;
+}}
+div[class*="st-key-riga_civado_"] div[data-testid="stButton"] button {{
+    font-size: 0.85rem !important;
+    padding: 0px 10px !important;
+    white-space: nowrap !important;
+}}
 
 .html-btn-condividi {{
     background-color: #ff9100 !important;
@@ -732,37 +751,28 @@ else:
                         col_btn1, col_btn2 = st.columns(2)
 
                         with col_btn1:
+                            # Bottone nativo Streamlit (niente link ?vota=... che
+                            # ricaricava la pagina da capo): il rerun resta nella
+                            # stessa sessione, filtri e posizione non si resettano.
+                            label_btn = f"CI VADO 🔥 {conteggio}"
                             if ha_locandina:
-                                gia_votato = ha_gia_votato(chiave_voto)
-                                if gia_votato:
-                                    html_bottone = f'<div class="html-btn-civado html-btn-disabilitato">CI VADO 🔥 {conteggio}</div>'
-                                else:
-                                    html_bottone = f'<a href="?vota={idx}&regione={urllib.parse.quote(regione_scelta)}&mese={urllib.parse.quote(mese_scelto)}" target="_self" class="html-btn-civado">CI VADO 🔥 {conteggio}</a>'
-                                
-                                st.html(f"""
-                                <div class="riga-pulsante-anteprima">
-                                    {html_bottone}
-                                    <a href="#zoom_{idx}">
-                                        <img src="{img_path}" class="locandina-anteprima-rettangolare" alt="Preview">
-                                    </a>
-                                </div>
-                                """)
-                                
-                                if f"vota" in st.query_params and st.query_params["vota"] == str(idx):
-                                    if not gia_votato:
-                                        scheda.update_cell(riga_foglio_google, 7, int(conteggio + 1))
-                                        registra_voto(chiave_voto)
-                                        st.query_params.clear()
-                                        st.rerun()
-                            else:
-                                label_btn = f"CI VADO 🔥 {conteggio}"
-                                if ha_gia_votato(chiave_voto):
-                                    st.button(label_btn, key=f"btn_{idx}", disabled=True)
-                                else:
-                                    if st.button(label_btn, key=f"btn_{idx}"):
-                                        scheda.update_cell(riga_foglio_google, 7, int(conteggio + 1))
-                                        registra_voto(chiave_voto)
-                                        st.rerun()
+                                with st.container(key=f"riga_civado_{idx}"):
+                                    col_voto, col_thumb = st.columns([3, 1])
+                                    with col_voto:
+                                        if ha_gia_votato(chiave_voto):
+                                            st.button(label_btn, key=f"btn_{idx}", disabled=True)
+                                        elif st.button(label_btn, key=f"btn_{idx}"):
+                                            scheda.update_cell(riga_foglio_google, 7, int(conteggio + 1))
+                                            registra_voto(chiave_voto)
+                                            st.rerun()
+                                    with col_thumb:
+                                        st.html(f'<a href="#zoom_{idx}"><img src="{img_path}" class="locandina-anteprima-rettangolare" alt="Preview"></a>')
+                            elif ha_gia_votato(chiave_voto):
+                                st.button(label_btn, key=f"btn_{idx}", disabled=True)
+                            elif st.button(label_btn, key=f"btn_{idx}"):
+                                scheda.update_cell(riga_foglio_google, 7, int(conteggio + 1))
+                                registra_voto(chiave_voto)
+                                st.rerun()
 
                         with col_btn2:
                             svg_share = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>'
